@@ -1,363 +1,74 @@
-# 🛡️ SecOS Defender v2
+# SecOS Defender
 
-> **A self-hosted endpoint defense platform for Linux and Windows**
->
-> Real telemetry. Rule-driven detections. Correlated findings. Controlled response.
+SecOS Defender is a local endpoint-defense lab. The Go agent reads sample events and software inventory from JSON files. A FastAPI backend applies YAML detection rules and correlates installed package versions with a bundled advisory feed. The React console shows the alerts, findings, and hosts that the API stores.
 
-![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20Windows-1f2937?style=for-the-badge)
-![Backend](https://img.shields.io/badge/backend-FastAPI-cb4b16?style=for-the-badge)
-![Console](https://img.shields.io/badge/console-React%20%2B%20TypeScript-264653?style=for-the-badge)
-![Agent](https://img.shields.io/badge/agent-Go-2a9d8f?style=for-the-badge)
-![Database](https://img.shields.io/badge/database-PostgreSQL-e9c46a?style=for-the-badge&labelColor=1f2937)
+The demo does not inspect the host it runs on. Its response queue supports approval, polling, expiry, and result reporting, but the [fixture agent](agent/internal/runner/runner.go) simulates completion. A completed isolation request does **not** mean a machine was isolated.
 
-SecOS Defender v2 transforms this repository from a prototype into a **modern endpoint defense stack**. It combines a **FastAPI detection backend**, a **live analyst console**, a **pluggable Go agent scaffold**, **Sigma-style YAML rule packs**, and **inventory-based vulnerability correlation** into one coherent platform.
+## Run the fixture demo
 
-This repository is designed for:
+Start each command from the repository root. You need Python, Go 1.23 or later, and Node.js/npm if you want the console. The backend uses a local SQLite file by default; no PostgreSQL server or third-party feed is needed for these steps.
 
-- 🔍 Security analysts who need a live triage and investigation surface
-- 🧠 Blue-team engineers who want normalized telemetry and rule-driven detection
-- ⚙️ Builders who want a strong starting point for a self-hosted EDR/XDR-style product
-
----
-
-## ✨ What You Get
-
-| Capability | Description |
-| --- | --- |
-| 🚨 Runtime detections | Normalized event ingestion with rule-based alert generation |
-| 🧩 Correlated findings | Deduplicated findings across runtime and vulnerability evidence |
-| 📦 Vulnerability intelligence | Software inventory matched against a seeded vulnerability feed |
-| 🖥️ Analyst console | React-based UI for alerts, findings, hosts, exposure, and actions |
-| 🎛️ Response orchestration | Manual approval flow for host actions such as isolation or artifact collection |
-| 📡 Live updates | WebSocket-backed streaming updates with polling fallback |
-| 🧪 Demo telemetry | Fixture-driven producer for realistic sample events and inventory |
-| 🏗️ Extensible agent | Go agent scaffold with local buffering, polling, and TLS-ready client code |
-
----
-
-## 🏛️ Architecture
-
-```mermaid
-flowchart LR
-    A["🛰️ Agent / Demo Producer"] --> B["📥 FastAPI Ingest API"]
-    B --> C["🧠 Rule Engine"]
-    B --> D["📦 Inventory Correlator"]
-    C --> E["🚨 Alerts"]
-    C --> F["🧩 Findings"]
-    D --> F
-    D --> G["🔐 Vulnerabilities"]
-    E --> H["📡 WebSocket Stream"]
-    F --> H
-    G --> H
-    H --> I["🖥️ Analyst Console"]
-    I --> J["🎛️ Response Actions"]
-    J --> B
-    B --> K["🗄️ PostgreSQL"]
-```
-
-### Core runtime components
-
-- **`server/`**: FastAPI backend, SQLAlchemy models, ingest pipeline, rule engine, worker, and vulnerability feed
-- **`console/`**: React + TypeScript analyst console built with Vite
-- **`agent/`**: Go-based agent scaffold with fixture collectors, persistent queue, heartbeat, and action loop
-- **`rules/default/`**: Sigma-compatible detection packs in YAML
-- **`fixtures/demo/`**: Demo events and inventory reports for Linux and Windows
-- **`src/simulation/attack_simulator.py`**: Demo producer that sends data into the v2 APIs
-
----
-
-## 🧠 Product Design
-
-SecOS Defender v2 is built around a few clear principles:
-
-- **High signal first**: the system prioritizes alerts, findings, and exposure that operators can act on
-- **Normalized telemetry**: collectors and producers converge on a single event shape
-- **Detection as content**: rules are versioned YAML packs rather than hard-coded scripts
-- **Self-hosted by default**: everything is designed to run inside your own environment
-- **Controlled response**: actions are queued and approved deliberately instead of executed blindly
-
----
-
-## 📁 Repository Layout
-
-```text
-.
-├── agent/                  # Go agent scaffold
-├── console/                # React/Vite analyst console
-├── fixtures/demo/          # Demo event and inventory payloads
-├── rules/default/          # YAML rule packs
-├── server/                 # FastAPI backend and worker
-├── src/simulation/         # Demo producer entrypoint
-├── tests/                  # API and integration-oriented tests
-├── docker-compose.yml      # Local multi-service startup
-└── .env.example            # Example environment variables
-```
-
----
-
-## 🚀 Quick Start
-
-### Option 1: Docker Compose
-
-Bring up PostgreSQL, the API, the worker, and the analyst console:
-
-```bash
-docker compose up --build
-```
-
-Then open:
-
-- **API health**: [http://localhost:8000/api/v1/health](http://localhost:8000/api/v1/health)
-- **Analyst console**: [http://localhost:5173](http://localhost:5173)
-
-### Option 2: Local development
-
-#### 1. Backend
-
-Create a virtual environment and install backend dependencies:
+**1. Start the API.** Create and activate a virtual environment, then install the pinned backend dependencies:
 
 ```bash
 python -m venv .venv
+source .venv/bin/activate  # PowerShell: .\.venv\Scripts\Activate.ps1
+python -m pip install -r server/requirements.txt
+python -m uvicorn --app-dir server app.main:app --host 127.0.0.1 --port 8000
 ```
 
-Activate the environment:
+Open [Health](http://127.0.0.1:8000/api/v1/health) and look for `"status":"healthy"`.
 
-```powershell
-.\.venv\Scripts\Activate.ps1
-```
-
-or:
+**2. Feed the sample host.** In another terminal, build inside the Go module but run the binary from the repository root. The [sample config](agent/config.sample.json) resolves the fixture and queue paths relative to the current directory.
 
 ```bash
-source .venv/bin/activate
+go -C agent build -o ../bin/secos-agent ./cmd/secos-agent
+./bin/secos-agent -config agent/config.sample.json
 ```
 
-Install dependencies and start the API with a shell-agnostic command:
+On Windows, use `../bin/secos-agent.exe` as the build output and run `.\bin\secos-agent.exe -config agent/config.sample.json`.
+
+Open [Overview](http://127.0.0.1:8000/api/v1/overview). With the bundled Linux fixture and an empty database, the first collection produces one host (`lin-ubuntu-01`), two alerts, four findings, and two vulnerability records. These are sample results, not findings about your computer. Stop the agent with Ctrl+C.
+
+**3. Open the console (optional).** In a third terminal:
 
 ```bash
-pip install -r server/requirements.txt
-python -m uvicorn --app-dir server app.main:app --host 0.0.0.0 --port 8000
+npm --prefix console ci
+npm --prefix console run dev -- --host 127.0.0.1
 ```
 
-If you explicitly want to use `PYTHONPATH` instead:
+Open [the analyst console](http://127.0.0.1:5173) to inspect the same data. For route schemas and request examples, use the API's [OpenAPI documentation](http://127.0.0.1:8000/docs).
 
-- **PowerShell**: `$env:PYTHONPATH = "server"`
-- **cmd.exe**: `set PYTHONPATH=server`
-- **macOS / Linux**: `export PYTHONPATH=server`
+### PostgreSQL and the expiry worker
 
-#### 2. Console
+[Docker Compose](docker-compose.yml) starts PostgreSQL, the API, the worker, and the console: `docker compose up --build`. The fixture agent is not a Compose service; start it separately as in step 2. The [worker](server/app/worker.py) expires stale pending or approved actions. The API-only SQLite quickstart does not start that loop. For either setup, keep the demo on a development machine, not a public server.
+
+## What the tests cover
+
+| Behavior | Evidence | What it does not establish |
+| --- | --- | --- |
+| A sample event produces an alert and a finding; submitting the same event twice does not create a second alert. | [API tests](tests/test_api.py), [detection rules](rules/default) | Live collection from Windows or Linux |
+| A package matches a bundled advisory; a later inventory report with a fixed version resolves it. | [Inventory tests](tests/test_vulnerabilities.py), [seed data](server/app/data/vulnerability_feed.json) | Coverage or freshness of a live vulnerability feed |
+| An action can be approved, polled, and marked complete. The worker also expires a stale action with a timezone-naive SQLite timestamp. | [Action tests](tests/test_actions.py), [agent result handling](agent/internal/runner/runner.go) | Operating-system changes or live host isolation |
+
+Run the backend suite in the virtual environment from step 1. The [test harness](tests/conftest.py) uses a separate SQLite database, not the demo database:
 
 ```bash
-cd console
-npm install
-npm run dev -- --host 0.0.0.0
+python -m pytest -q
 ```
 
-#### 3. Seed demo data
-
-With the API running:
+To check the TypeScript/Vite production build after installing the console dependencies:
 
 ```bash
-python src/simulation/attack_simulator.py
+npm --prefix console run build
 ```
 
-The demo producer sends:
-
-- Linux process events that trigger `curl | bash` and dangerous permission change detections
-- Windows Sysmon-style PowerShell encoded-command activity
-- Software inventory that generates vulnerability findings from the seeded advisory feed
-
----
-
-## 📡 API Surface
-
-The v2 backend exposes the following primary endpoints:
-
-### Ingest and host state
-
-- `POST /api/v1/ingest/events`
-- `POST /api/v1/ingest/inventory`
-- `POST /api/v1/agents/heartbeat`
-
-### Response orchestration
-
-- `GET /api/v1/actions/poll`
-- `POST /api/v1/actions`
-- `POST /api/v1/actions/{id}/approve`
-- `POST /api/v1/actions/{id}/result`
-
-### Analyst-facing reads
-
-- `GET /api/v1/overview`
-- `GET /api/v1/alerts`
-- `GET /api/v1/findings`
-- `GET /api/v1/vulnerabilities`
-- `GET /api/v1/hosts`
-- `GET /api/v1/rules`
-- `GET /api/v1/actions`
-
-### Live stream
-
-- `WS /api/v1/ws/stream`
-
----
-
-## 🧾 Data Model Highlights
-
-The platform is organized around a few key entities:
-
-- **Normalized events**: platform-agnostic telemetry from collectors and producers
-- **Alerts**: direct rule-triggered signals
-- **Findings**: correlated, deduplicated investigative objects
-- **Software inventory**: per-host package and version data
-- **Vulnerabilities**: correlated package exposure records
-- **Response actions**: analyst-queued operational tasks
-- **Audit log**: action lifecycle traceability
-
-The intended runtime datastore is **PostgreSQL**. Tests use **SQLite** for speed and simplicity.
-
----
-
-## 🧨 Detection Content
-
-Detection packs live in `rules/default/` and follow a Sigma-style structure:
-
-- `id`
-- `version`
-- `title`
-- `status`
-- `description`
-- `logsource`
-- `detection`
-- `level`
-- `tags`
-- `references`
-- `mitre_attack`
-- `responses`
-
-Included examples detect:
-
-- ⚠️ PowerShell encoded-command execution on Windows
-- 🔥 `curl | bash` execution on Linux
-- 🔐 Dangerous permission changes on critical Linux files
-
----
-
-## 🖥️ Analyst Console
-
-The console is not a static mock. It reads real data from the backend and presents:
-
-- **Alert ledger** for current rule output
-- **Correlated findings** for analyst triage
-- **Exposure watch** for vulnerability-backed risk
-- **Host roster** showing active reporting endpoints
-- **Response queue** with manual approval workflow
-
-The UI is designed to feel like a **forensic operations workspace**, not a generic dashboard.
-
----
-
-## 🛰️ Agent
-
-The Go agent scaffold includes:
-
-- Local file-backed event buffering
-- Periodic heartbeat reporting
-- Fixture-based event and inventory collection
-- Action polling and result reporting
-- TLS-ready HTTP client wiring
-
-Run it locally with Go installed:
-
-```bash
-go run ./agent/cmd/secos-agent -config agent/config.sample.json
-```
-
-If you prefer not to install Go locally, you can build it via the included `agent/Dockerfile`.
-
----
-
-## 🧪 Testing
-
-Run backend tests:
-
-```bash
-python -m pytest
-```
-
-Current automated coverage includes:
-
-- Event ingest and rule-triggered alert creation
-- Idempotent ingest behavior
-- Inventory correlation into vulnerability records
-- Vulnerability resolution flows
-- Response action lifecycle from creation to completion
-
-Build the console for production:
-
-```bash
-cd console
-npm run build
-```
-
----
-
-## ⚙️ Environment
-
-Example configuration is provided in `.env.example`:
-
-```env
-SECOS_DATABASE_URL=postgresql+psycopg://secos:secos@localhost:5432/secos
-```
-
----
-
-## 🧪 Demo Flow
-
-For the fastest way to see the platform working:
-
-1. Start the backend and console
-2. Run `python src/simulation/attack_simulator.py`
-3. Open the analyst console
-4. Inspect:
-   - live alerts
-   - correlated findings
-   - vulnerability exposure
-   - queued response actions
-
----
-
-## 🕰️ Legacy Note
-
-The older prototype modules under `src/` still exist in the repository for historical reference, but the **active v2 platform** is built from:
-
-- `server/`
-- `console/`
-- `agent/`
-- `rules/`
-- `fixtures/`
-
----
-
-## 🤝 Contribution Direction
-
-Strong next steps for contributors:
-
-- Add additional collectors beyond fixtures
-- Expand the rule library and ATT&CK mapping
-- Introduce richer correlation logic and suppression controls
-- Add certificate enrollment and stronger production auth flows
-- Extend the response engine with safer allowlisted automations
-- Add packaging and deployment hardening for production use
-
----
-
-## 📜 License
-
-This project is licensed under the **MIT License**. See [`LICENSE`](LICENSE) for details.
-
----
-
-## 🌟 Closing
-
-SecOS Defender v2 is a serious foundation for building a **self-hosted, cross-platform endpoint defense product**. It is structured to be understandable, extensible, and immediately runnable while still leaving room for deeper collectors, richer detections, and production-grade operational hardening.
+## Code map
+
+- [Agent](agent): JSON fixture collection, a file-backed event queue, heartbeat, and action polling.
+- [Server](server/app): [API routes](server/app/api/routes.py), [detection and correlation services](server/app/services), and the expiry worker.
+- [Rules](rules/default): Sigma-style YAML detection rules. [Fixtures](fixtures/demo) contains separate Linux and Windows inputs.
+- [Console](console): React/TypeScript views for alerts, findings, exposure, hosts, and the response queue.
+- [Legacy modules](src): earlier prototype code; not required for the fixture demo above.
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for development notes, [SECURITY.md](SECURITY.md) for private reports, and [LICENSE](LICENSE) for the MIT license.
